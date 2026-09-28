@@ -3,24 +3,28 @@
 	import favicon from '$lib/assets/favicon.svg';
 	import Navbar from '$lib/components/navbar.svelte';
 	import { onMount } from 'svelte';
-	import { selectedCourses } from '$lib/catalog.svelte';
+	import { catalogState, selectedCourses } from '$lib/catalog.svelte';
 
 	let { children } = $props();
+	let selectionsHydrated = $state(false);
 
 	onMount(() => {
 		const saved = localStorage.getItem('selectedCourses');
 		if (saved) {
-			const ids = JSON.parse(saved) as string[];
-			selectedCourses.clear();
-			for (const id of ids) {
-				selectedCourses.add(id);
+			let savedTerm = catalogState.term;
+			try {
+				savedTerm ||= JSON.parse(localStorage.getItem('catalogFilters') ?? '{}').term ?? '';
+			} catch {
+				// Fall back to the active term when saved filters are malformed.
 			}
+			selectedCourses.deserialize(saved, savedTerm);
 		}
+		selectionsHydrated = true;
 	});
 
 	$effect(() => {
-		const ids = [...selectedCourses];
-		localStorage.setItem('selectedCourses', JSON.stringify(ids));
+		if (!selectionsHydrated) return;
+		localStorage.setItem('selectedCourses', selectedCourses.serialize());
 	});
 </script>
 

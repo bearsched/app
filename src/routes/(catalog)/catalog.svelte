@@ -100,6 +100,10 @@
 	});
 
 	$effect(() => {
+		selectedCourses.migrateLegacy(catalogState.term);
+	});
+
+	$effect(() => {
 		const serialized = JSON.stringify(filters);
 		localStorage.setItem('catalogFilters', serialized);
 		const url = new URL(window.location.href);
@@ -198,12 +202,15 @@
 									>
 								</Item.Content>
 								<Item.Actions>
-									{#if selectedCourses.has(course.id)}
+									{#if selectedCourses.forTerm(catalogState.term).has(course.id)}
 										<Button
 											variant="destructive"
 											onclick={(e) => {
 												e.stopPropagation();
-												selectedCourses.delete(course.id);
+												selectedCourses.delete(
+													catalogState.term,
+													course.id
+												);
 											}}>Remove Course</Button
 										>
 									{:else}
@@ -211,7 +218,7 @@
 											variant="outline"
 											onclick={(e) => {
 												e.stopPropagation();
-												selectedCourses.add(course.id);
+												selectedCourses.add(catalogState.term, course.id);
 											}}>Add Course</Button
 										>
 									{/if}

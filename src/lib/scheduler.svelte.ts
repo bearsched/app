@@ -19,9 +19,10 @@ export interface CourseEntry {
 	selectedLabId: string | null;
 }
 
-const entries = new SvelteMap<string, CourseEntry>();
+const entriesByTerm = new SvelteMap<string, SvelteMap<string, CourseEntry>>();
+const emptyEntries = new SvelteMap<string, CourseEntry>();
 
-function nextColorIndex(): number {
+function nextColorIndex(entries: SvelteMap<string, CourseEntry>): number {
 	const used = new Set([...entries.values()].map((e) => e.colorIndex));
 	for (let i = 0; i < SCHEDULE_COLORS.length; i++) {
 		if (!used.has(i)) return i;
@@ -33,19 +34,31 @@ function nextColorIndex(): number {
 }
 
 export const schedulerState = {
-	get entries() {
-		return entries;
+	entriesFor(term: string): SvelteMap<string, CourseEntry> {
+		return entriesByTerm.get(term) ?? emptyEntries;
 	},
 
-	colorFor(courseId: string): ScheduleColor {
-		const e = entries.get(courseId);
+	colorFor(term: string, courseId: string): ScheduleColor {
+		const entries = entriesByTerm.get(term);
+		const e = entries?.get(courseId);
 		return SCHEDULE_COLORS[(e?.colorIndex ?? 0) % SCHEDULE_COLORS.length];
 	},
 
-	ensureEntry(courseId: string, defaultLectureId: string | null, defaultLabId: string | null) {
+	ensureEntry(
+		term: string,
+		courseId: string,
+		defaultLectureId: string | null,
+		defaultLabId: string | null
+	) {
+		if (!term) return;
+		let entries = entriesByTerm.get(term);
+		if (!entries) {
+			entries = new SvelteMap<string, CourseEntry>();
+			entriesByTerm.set(term, entries);
+		}
 		if (!entries.has(courseId)) {
 			entries.set(courseId, {
-				colorIndex: nextColorIndex(),
+				colorIndex: nextColorIndex(entries),
 				hidden: false,
 				selectedLectureId: defaultLectureId,
 				selectedLabId: defaultLabId
@@ -53,38 +66,63 @@ export const schedulerState = {
 		}
 	},
 
-	removeEntry(courseId: string) {
-		entries.delete(courseId);
+	removeEntry(term: string, courseId: string) {
+		entriesByTerm.get(term)?.delete(courseId);
 	},
 
-	setLecture(courseId: string, id: string | null) {
+	setLecture(term: string, courseId: string, id: string | null) {
+		const entries = entriesByTerm.get(term);
+		if (!entries) return;
 		const e = entries.get(courseId);
 		if (e) entries.set(courseId, { ...e, selectedLectureId: id });
 	},
 
-	setLab(courseId: string, id: string | null) {
+	setLab(term: string, courseId: string, id: string | null) {
+		const entries = entriesByTerm.get(term);
+		if (!entries) return;
 		const e = entries.get(courseId);
 		if (e) entries.set(courseId, { ...e, selectedLabId: id });
 	},
 
-	toggleHidden(courseId: string) {
+	toggleHidden(term: string, courseId: string) {
+		const entries = entriesByTerm.get(term);
+		if (!entries) return;
 		const e = entries.get(courseId);
 		if (e) entries.set(courseId, { ...e, hidden: !e.hidden });
 	},
 
 	serialize(): string {
-		return JSON.stringify({ entries: Object.fromEntries(entries) });
+		return JSON.stringify({
+			version: 2,
+			terms: Object.fromEntries(
+				[...entriesByTerm].map(([term, entries]) => [term, Object.fromEntries(entries)])
+			)
+		});
 	},
 
-	deserialize(raw: string) {
+	deserialize(raw: string, legacyTerm: string) {
 		try {
 			const data = JSON.parse(raw);
-			entries.clear();
-			for (const [id, entry] of Object.entries(data.entries ?? {})) {
-				entries.set(id, entry as CourseEntry);
+			entriesByTerm.clear();
+
+			// Version 1 stored one entry map without a term.
+			if (data.entries && legacyTerm) {
+				entriesByTerm.set(
+					legacyTerm,
+					new SvelteMap(Object.entries(data.entries) as [string, CourseEntry][])
+				);
+				return;
+			}
+
+			for (const [term, savedEntries] of Object.entries(data.terms ?? {})) {
+				if (!savedEntries || typeof savedEntries !== 'object') continue;
+				entriesByTerm.set(
+					term,
+					new SvelteMap(Object.entries(savedEntries) as [string, CourseEntry][])
+				);
 			}
 		} catch {
-			// ignore
+			// Ignore malformed saved state.
 		}
 	}
 };

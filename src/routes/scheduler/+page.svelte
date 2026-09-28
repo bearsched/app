@@ -13,6 +13,7 @@
 	// ── state ──────────────────────────────────────────────────────────────────
 
 	let selectedCourse = $state<Course | null>(null);
+	let schedulerHydrated = $state(false);
 
 	interface HoveredSection {
 		courseId: string;
@@ -25,7 +26,7 @@
 	const resolvedCourses = $derived.by(() => {
 		const catalog = catalogState.courses;
 		if (!catalog.length) return [];
-		return [...selectedCourses]
+		return [...selectedCourses.forTerm(catalogState.term)]
 			.map((id) => catalog.find((c) => c.id === id))
 			.filter((c): c is Course => c !== undefined);
 	});
@@ -34,6 +35,7 @@
 	$effect(() => {
 		for (const course of resolvedCourses) {
 			schedulerState.ensureEntry(
+				catalogState.term,
 				course.id,
 				course.sections.lecture[0]?.id ?? null,
 				course.sections.lab?.[0]?.id ?? null
@@ -44,6 +46,7 @@
 	// Build calendar events from resolved courses + scheduler state
 	const calendarEvents = $derived.by<CalendarEvent[]>(() => {
 		const events: CalendarEvent[] = [];
+		const entries = schedulerState.entriesFor(catalogState.term);
 
 		function sectionToEvents(
 			courseId: string,
@@ -75,9 +78,9 @@
 
 		// Regular (solid) events
 		for (const course of resolvedCourses) {
-			const entry = schedulerState.entries.get(course.id);
+			const entry = entries.get(course.id);
 			if (!entry || entry.hidden) continue;
-			const color = schedulerState.colorFor(course.id);
+			const color = schedulerState.colorFor(catalogState.term, course.id);
 
 			if (entry.selectedLectureId) {
 				const lec = course.sections.lecture.find((s) => s.id === entry.selectedLectureId);
@@ -93,7 +96,7 @@
 		// Ghost event for the hovered (unselected) section
 		if (hoveredSection) {
 			const { courseId, section, type } = hoveredSection;
-			const entry = schedulerState.entries.get(courseId);
+			const entry = entries.get(courseId);
 			const alreadySelected =
 				entry &&
 				(type === 'lecture'
@@ -102,7 +105,7 @@
 			if (!alreadySelected) {
 				const course = resolvedCourses.find((c) => c.id === courseId);
 				if (course) {
-					const color = schedulerState.colorFor(courseId);
+					const color = schedulerState.colorFor(catalogState.term, courseId);
 					sectionToEvents(courseId, course.catalogNumber, section, type, color, true);
 				}
 			}
@@ -117,29 +120,39 @@
 	// ── persistence ────────────────────────────────────────────────────────────
 
 	onMount(async () => {
-		// Restore scheduler display state (colors, sections, hidden)
-		const saved = localStorage.getItem('schedulerState');
-		if (saved) schedulerState.deserialize(saved);
-
 		// Load catalog if not yet loaded
 		await catalogState.loadIndex();
 		if (catalogState.index && !catalogState.term) {
-			await catalogState.loadTerm(catalogState.index.terms[0]);
+			let savedTerm = '';
+			try {
+				savedTerm = JSON.parse(localStorage.getItem('catalogFilters') ?? '{}').term ?? '';
+			} catch {
+				// Fall back to the newest term when saved filters are malformed.
+			}
+			const term = catalogState.index.terms.includes(savedTerm)
+				? savedTerm
+				: catalogState.index.terms[0];
+			await catalogState.loadTerm(term);
 		}
+
+		selectedCourses.migrateLegacy(catalogState.term);
+
+		// Restore scheduler display state (colors, sections, hidden)
+		const saved = localStorage.getItem('schedulerState');
+		if (saved) schedulerState.deserialize(saved, catalogState.term);
+		schedulerHydrated = true;
 	});
 
 	$effect(() => {
-		// Persist whenever anything in schedulerState.entries changes.
-		// Reading .entries triggers reactivity via SvelteMap.
-		[...schedulerState.entries]; // read to subscribe to Map changes
+		if (!schedulerHydrated) return;
 		localStorage.setItem('schedulerState', schedulerState.serialize());
 	});
 
 	// ── actions ────────────────────────────────────────────────────────────────
 
 	function removeCourse(courseId: string) {
-		selectedCourses.delete(courseId);
-		schedulerState.removeEntry(courseId);
+		selectedCourses.delete(catalogState.term, courseId);
+		schedulerState.removeEntry(catalogState.term, courseId);
 	}
 </script>
 
@@ -197,17 +210,20 @@
 				</div>
 			{:else}
 				{#each resolvedCourses as course (course.id)}
-					{@const entry = schedulerState.entries.get(course.id)}
+					{@const entry = schedulerState.entriesFor(catalogState.term).get(course.id)}
 					{#if entry}
 						<SidebarCourse
 							{course}
-							color={schedulerState.colorFor(course.id)}
+							color={schedulerState.colorFor(catalogState.term, course.id)}
 							hidden={entry.hidden}
 							selectedLectureId={entry.selectedLectureId}
 							selectedLabId={entry.selectedLabId}
-							onSetLecture={(id) => schedulerState.setLecture(course.id, id)}
-							onSetLab={(id) => schedulerState.setLab(course.id, id)}
-							onToggleHidden={() => schedulerState.toggleHidden(course.id)}
+							onSetLecture={(id) =>
+								schedulerState.setLecture(catalogState.term, course.id, id)}
+							onSetLab={(id) =>
+								schedulerState.setLab(catalogState.term, course.id, id)}
+							onToggleHidden={() =>
+								schedulerState.toggleHidden(catalogState.term, course.id)}
 							onRemove={() => removeCourse(course.id)}
 							onViewDetails={() => (selectedCourse = course)}
 							onSectionHover={(section, type) =>
