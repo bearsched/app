@@ -56,7 +56,7 @@
 	let coursesFilteredAttributes = $derived.by(() => {
 		const courses = coursesFilteredInstructors;
 		if (!filters.attributes || filters.attributes.length === 0) return courses;
-		return courses.filter((c) => filters.attributes.every((a) => c.attributesFlat?.has(a)));
+		return courses.filter((c) => filters.attributes.some((a) => c.attributesFlat?.has(a)));
 	});
 	let coursesFilteredCredits = $derived.by(() => {
 		const courses = coursesFilteredAttributes;
