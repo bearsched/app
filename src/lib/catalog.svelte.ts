@@ -2,7 +2,7 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Catalog, Index } from './types';
 
 const cache = new SvelteMap<string, Catalog>();
-const baseUrl = 'https://wuscheduler.github.io/scraper/data/';
+const baseUrl = 'https://bearsched.github.io/scraper/data/';
 let index = $state<Index | null>(null);
 let activeTerm = $state<string>('');
 let catalog = $state<Catalog | null>(null);

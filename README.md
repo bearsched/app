@@ -2,7 +2,7 @@
 
 [**Live App**](https://bearsched.vercel.app)
 
-BearSched is a course catalog and schedule builder app for WashU students. This repository hosts the frontend, which displays course data collected by the [scraper](https://github.com/wuscheduler/scraper). The app is entirely static and does not require a backend.
+BearSched is a course catalog and schedule builder app for WashU students. This repository hosts the frontend, which displays course data collected by the [scraper](https://github.com/bearsched/scraper). The app is entirely static and does not require a backend.
 
 ## Development
 
